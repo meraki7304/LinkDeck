@@ -1,0 +1,216 @@
+/* ==========================================================================
+   Navesa Glass Startpage — Design Tokens & Atmospheric Backdrops
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Glass Surfaces (Light) */
+  --canvas: #eaf0f8;
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-hover: rgba(255, 255, 255, 0.88);
+  --glass-bg-strong: rgba(255, 255, 255, 0.84);
+  --glass-pill: rgba(255, 255, 255, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-border-subtle: rgba(15, 23, 42, 0.08);
+  --glass-border-hover: rgba(59, 130, 246, 0.36);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+
+  /* Solid Overlay Surfaces (Modals / Popovers) */
+  --panel: rgba(255, 255, 255, 0.92);
+  --panel-2: rgba(15, 23, 42, 0.05);
+  --panel-3: rgba(15, 23, 42, 0.09);
+
+  /* Ink */
+  --text: #0f172a;
+  --text-2: #475569;
+  --muted: #64748b;
+  --hero-ink: #0f172a;
+  --hero-sub: rgba(15, 23, 42, 0.62);
+
+  /* Accents */
+  --primary: #2563eb;
+  --primary-2: #1d4ed8;
+  --primary-soft: rgba(37, 99, 235, 0.12);
+  --primary-ring: rgba(37, 99, 235, 0.22);
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.12);
+
+  /* Icon Tile */
+  --icon-tile: rgba(255, 255, 255, 0.92);
+  --icon-tile-border: rgba(15, 23, 42, 0.06);
+  --icon-img-bg: transparent;
+
+  /* Shadows */
+  --shadow-xs: 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  --shadow-sm: 0 6px 22px -6px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 16px 36px -10px rgba(30, 58, 138, 0.16), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 28px 64px -16px rgba(15, 23, 42, 0.24), 0 8px 20px -6px rgba(15, 23, 42, 0.1);
+
+  /* Wallpaper Controls */
+  --custom-wp: none;
+  --wp-blur: 10px;
+  --wp-dim: 0.36;
+  --wp-veil: rgba(12, 18, 32, var(--wp-dim));
+
+  /* Ambient Orbs (aurora-light default) */
+  --orb-1: radial-gradient(circle, rgba(96, 165, 250, 0.42) 0%, rgba(96, 165, 250, 0) 70%);
+  --orb-2: radial-gradient(circle, rgba(167, 139, 250, 0.36) 0%, rgba(167, 139, 250, 0) 70%);
+  --orb-3: radial-gradient(circle, rgba(251, 191, 36, 0.22) 0%, rgba(251, 191, 36, 0) 70%);
+
+  /* Layout Geometry */
+  --max-w: 1180px;
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  /* Typography */
+  --font-sans: "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI Variable Display",
+    "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 150ms;
+  --t-med: 260ms;
+}
+
+/* ---------------- Dark Theme Base ---------------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #070b14;
+  --glass-bg: rgba(18, 25, 42, 0.56);
+  --glass-bg-hover: rgba(28, 38, 62, 0.78);
+  --glass-bg-strong: rgba(15, 21, 36, 0.78);
+  --glass-pill: rgba(20, 27, 45, 0.6);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-subtle: rgba(255, 255, 255, 0.08);
+  --glass-border-hover: rgba(147, 197, 253, 0.36);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+
+  --panel: rgba(17, 23, 38, 0.92);
+  --panel-2: rgba(255, 255, 255, 0.07);
+  --panel-3: rgba(255, 255, 255, 0.12);
+
+  --text: #f1f5f9;
+  --text-2: #cbd5e1;
+  --muted: #94a3b8;
+  --hero-ink: #f8fafc;
+  --hero-sub: rgba(226, 232, 240, 0.7);
+
+  --primary: #60a5fa;
+  --primary-2: #3b82f6;
+  --primary-soft: rgba(96, 165, 250, 0.18);
+  --primary-ring: rgba(96, 165, 250, 0.28);
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+
+  --icon-tile: rgba(255, 255, 255, 0.1);
+  --icon-tile-border: rgba(255, 255, 255, 0.12);
+  --icon-img-bg: rgba(248, 250, 252, 0.94);
+
+  --shadow-xs: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 18px 40px -10px rgba(0, 0, 0, 0.62);
+  --shadow-lg: 0 30px 70px -16px rgba(0, 0, 0, 0.78);
+
+  --wp-veil: rgba(7, 11, 20, var(--wp-dim));
+
+  --orb-1: radial-gradient(circle, rgba(59, 130, 246, 0.34) 0%, rgba(59, 130, 246, 0) 70%);
+  --orb-2: radial-gradient(circle, rgba(139, 92, 246, 0.3) 0%, rgba(139, 92, 246, 0) 70%);
+  --orb-3: radial-gradient(circle, rgba(20, 184, 166, 0.24) 0%, rgba(20, 184, 166, 0) 70%);
+}
+
+/* ---------------- Curated Atmospheric Presets ---------------- */
+[data-backdrop="coastal-light"] {
+  --canvas: #e6f3f6;
+  --orb-1: radial-gradient(circle, rgba(56, 189, 248, 0.42) 0%, rgba(56, 189, 248, 0) 70%);
+  --orb-2: radial-gradient(circle, rgba(45, 212, 191, 0.34) 0%, rgba(45, 212, 191, 0) 70%);
+  --orb-3: radial-gradient(circle, rgba(129, 140, 248, 0.24) 0%, rgba(129, 140, 248, 0) 70%);
+}
+
+[data-backdrop="warm-light"] {
+  --canvas: #f4efe8;
+  --orb-1: radial-gradient(circle, rgba(251, 146, 60, 0.28) 0%, rgba(251, 146, 60, 0) 70%);
+  --orb-2: radial-gradient(circle, rgba(244, 114, 182, 0.24) 0%, rgba(244, 114, 182, 0) 70%);
+  --orb-3: radial-gradient(circle, rgba(96, 165, 250, 0.22) 0%, rgba(96, 165, 250, 0) 70%);
+}
+
+[data-backdrop="dusk-dark"] {
+  --canvas: #100c18;
+  --orb-1: radial-gradient(circle, rgba(236, 72, 153, 0.28) 0%, rgba(236, 72, 153, 0) 70%);
+  --orb-2: radial-gradient(circle, rgba(124, 58, 237, 0.34) 0%, rgba(124, 58, 237, 0) 70%);
+  --orb-3: radial-gradient(circle, rgba(245, 158, 11, 0.2) 0%, rgba(245, 158, 11, 0) 70%);
+}
+
+[data-backdrop="forest-dark"] {
+  --canvas: #071211;
+  --orb-1: radial-gradient(circle, rgba(16, 185, 129, 0.3) 0%, rgba(16, 185, 129, 0) 70%);
+  --orb-2: radial-gradient(circle, rgba(14, 165, 233, 0.28) 0%, rgba(14, 165, 233, 0) 70%);
+  --orb-3: radial-gradient(circle, rgba(99, 102, 241, 0.22) 0%, rgba(99, 102, 241, 0) 70%);
+}
+
+[data-backdrop="custom"] {
+  --hero-ink: #ffffff;
+  --hero-sub: rgba(255, 255, 255, 0.85);
+}
+
+/* Base Reset */
+*, *::before, *::after { box-sizing: border-box; }
+html { margin: 0; padding: 0; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--canvas);
+  color: var(--text);
+  font: 14px/1.55 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+button, input, textarea, select {
+  font: inherit;
+  color: inherit;
+}
+
+a { color: inherit; }
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+}
+
+.ico {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: block;
+}
+
+[hidden] { display: none !important; }
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Subtle Custom Scrollbars */
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 32%, transparent);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+::-webkit-scrollbar-track { background: transparent; }

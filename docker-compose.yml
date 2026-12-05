@@ -1,0 +1,23 @@
+services:
+  navesa:
+    build: .
+    container_name: navesa
+    ports:
+      - "8765:8765"
+    volumes:
+      # 与本机 start.bat 共用同一份 data/，两边可交替使用
+      - ./data:/app/data
+      # 开发用：源码直接挂载进容器，改代码不用重新 build 镜像。
+      # static/ 改动即时生效（浏览器可能有缓存，强制刷新）；app.py 改动后需 docker compose restart
+      - ./app.py:/app/app.py:ro
+      - ./static:/app/static:ro
+    environment:
+      - TZ=Asia/Shanghai
+      # 程序默认以只读模式启动（仅保留浏览/搜索/收藏，防误触且公网安全）。
+      # 如需在网页右上角「设置 → 进入编辑模式」凭口令随时切换编辑，取消下一行注释并改成你自己的口令：
+      # - NAVESA_EDIT_KEY=请改成你自己的口令
+      # 解锁有效期（秒），默认 86400（24 小时），可按需调整：
+      # - NAVESA_EDIT_TTL=86400
+      # 若本机调试想彻底跳过口令常开编辑，可取消下一行注释：
+      # - NAVESA_READONLY=0
+    restart: unless-stopped
