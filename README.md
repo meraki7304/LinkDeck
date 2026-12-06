@@ -1,4 +1,4 @@
-# 书签导航 · 本地书签管理与浏览器起始页
+# LinkDeck · 书签导航 · 本地书签管理与浏览器起始页
 
 把浏览器收藏夹变成一个好看、好用的沉浸式个人导航起始页。**零依赖、纯本地**：数据不出你的电脑，不联网也能用（图标、标题抓取和链接检测除外）。
 
@@ -72,7 +72,7 @@ docker run -d --name navesa -p 8765:8765 \
 ## 项目结构
 
 ```text
-bookmark-dashboard/
+LinkDeck/
 ├── app.py                  # Python 标准库后端服务与 SQLite 接口
 ├── start.bat               # Windows 本机一键启动脚本（默认只读，可配 NAVESA_EDIT_KEY）
 ├── Dockerfile              # 零依赖精简镜像
