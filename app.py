@@ -24,8 +24,9 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
-from contextlib import closing
+from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -87,6 +88,7 @@ CREATE TABLE IF NOT EXISTS bookmarks(
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_bookmarks_cat ON bookmarks(category_id);
+CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 """
 
 
@@ -106,11 +108,56 @@ def execute(sql, args=()):
         return cur.lastrowid
 
 
+@contextmanager
+def write_tx(tag=None, backup_if=None):
+    """Reserve the writer only after taking a readable, still-current snapshot."""
+    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
+        conn.row_factory = sqlite3.Row
+        for _ in range(4):
+            version = conn.execute("PRAGMA data_version").fetchone()[0]
+            backup = backup_db(tag) if tag and (backup_if is None or backup_if(conn)) else None
+            conn.execute("BEGIN IMMEDIATE")
+            if not tag or conn.execute("PRAGMA data_version").fetchone()[0] == version:
+                break
+            conn.rollback()
+            if backup is not None:
+                (DATA_DIR / "backups" / backup).unlink(missing_ok=True)
+        else:
+            raise RuntimeError("database changed during snapshot; retry the operation")
+        yield conn, backup
+
+
+def _default_id(conn):
+    row = conn.execute(
+        "SELECT c.id FROM app_settings s JOIN categories c ON c.id=s.value WHERE s.key='default_category_id'"
+    ).fetchone()
+    if not row:
+        raise RuntimeError("default category not initialized")
+    return row[0]
+
+
+def _ensure_default(conn):
+    try:
+        return _default_id(conn)
+    except RuntimeError:
+        row = conn.execute("SELECT id FROM categories WHERE name=? AND COALESCE(grp,'')='' ORDER BY id",
+                           (UNCATEGORIZED,)).fetchone()
+        cid = row[0] if row else conn.execute(
+            "INSERT INTO categories(name,sort) VALUES(?,0)", (UNCATEGORIZED,)
+        ).lastrowid
+        conn.execute("INSERT OR REPLACE INTO app_settings VALUES('default_category_id',?)", (cid,))
+        return cid
+
+
 def init_db():
     DATA_DIR.mkdir(exist_ok=True)
     FAVICON_DIR.mkdir(exist_ok=True)
     with closing(sqlite3.connect(DB_PATH)) as conn:
         conn.executescript(SCHEMA)
+    orphan_where = "WHERE NOT EXISTS (SELECT 1 FROM categories WHERE id=bookmarks.category_id)"
+    with write_tx("before-category-repair",
+                  lambda c: c.execute("SELECT 1 FROM bookmarks " + orphan_where + " LIMIT 1").fetchone()
+                  ) as (conn, _):
         # 旧版本数据库迁移：补齐新增列
         cols = {r[1] for r in conn.execute("PRAGMA table_info(bookmarks)")}
         if "pinned" not in cols:
@@ -124,9 +171,8 @@ def init_db():
         cat_cols = {r[1] for r in conn.execute("PRAGMA table_info(categories)")}
         if "grp" not in cat_cols:
             conn.execute("ALTER TABLE categories ADD COLUMN grp TEXT NOT NULL DEFAULT ''")
-        row = conn.execute("SELECT id FROM categories WHERE name=?", (UNCATEGORIZED,)).fetchone()
-        if not row:
-            conn.execute("INSERT INTO categories(name, sort) VALUES(?, 0)", (UNCATEGORIZED,))
+        cid = _ensure_default(conn)
+        conn.execute("UPDATE bookmarks SET category_id=? " + orphan_where, (cid,))
         # 回收站超过 30 天的内容自动清除
         conn.execute("DELETE FROM bookmarks WHERE deleted_at IS NOT NULL "
                      "AND deleted_at < datetime('now','-30 day','localtime')")
@@ -134,8 +180,8 @@ def init_db():
 
 
 def uncategorized_id():
-    r = query("SELECT id FROM categories WHERE name=?", (UNCATEGORIZED,), one=True)
-    return r["id"] if r else 1
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        return _default_id(conn)
 
 
 # ---------------------------------------------------------------- 网络辅助
@@ -199,15 +245,29 @@ def check_url(url, timeout=8):
 
 
 def backup_db(tag):
-    """导入等批量操作前自动备份数据库，只保留最近 5 份。"""
+    """Publish only complete, integrity-checked snapshots with unique names."""
     bdir = DATA_DIR / "backups"
     bdir.mkdir(exist_ok=True)
-    dest = bdir / f"navesa_{tag}_{time.strftime('%Y%m%d_%H%M%S')}.db"
-    with closing(sqlite3.connect(DB_PATH)) as src, closing(sqlite3.connect(str(dest))) as dst:
-        src.backup(dst)
-    for old in sorted(bdir.glob("navesa_*.db"))[:-5]:
-        old.unlink(missing_ok=True)
+    stamp = time.strftime('%Y%m%d_%H%M%S')
+    dest = bdir / f"navesa_{tag}_{stamp}_{time.time_ns():020d}_{uuid.uuid4().hex}.db"
+    tmp = dest.with_suffix(".tmp")
+    try:
+        with closing(sqlite3.connect(DB_PATH)) as src, closing(sqlite3.connect(str(tmp))) as dst:
+            src.backup(dst)
+            if dst.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                raise RuntimeError("SQLite snapshot integrity check failed")
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
     return dest.name
+
+
+def prune_backups(tag):
+    for old in sorted((DATA_DIR / "backups").glob(f"navesa_{tag}_*.db"))[:-5]:
+        try:
+            old.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 KNOWN_SCHEMES = {"http", "https", "ftp", "file", "javascript", "data", "mailto",
@@ -497,9 +557,10 @@ def api_data(raw, is_ro=None):
     counts = {r["category_id"]: r["c"] for r in
               query("SELECT category_id, COUNT(*) AS c FROM bookmarks "
                     "WHERE deleted_at IS NULL GROUP BY category_id")}
+    default_id = uncategorized_id()
     for r in query("SELECT id, name, grp, sort FROM categories ORDER BY sort, id"):
         cats.append({"id": r["id"], "name": r["name"], "grp": r["grp"] or "",
-                     "count": counts.get(r["id"], 0)})
+                     "count": counts.get(r["id"], 0), "is_default": r["id"] == default_id})
     bms = [bm_json(r) for r in
            query("SELECT * FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort, id")]
     # 只读模式（公网）不下发回收站内容，已删除的网址不对访客暴露
@@ -531,43 +592,47 @@ def api_bookmark_create(raw):
             name = None
         name = name or host_of(url) or url
     desc = (b.get("description") or "").strip()[:500]
-    cid = b.get("category_id") or uncategorized_id()
-    try:
-        cid = int(cid)
-    except (TypeError, ValueError):
-        cid = uncategorized_id()
-    if not query("SELECT id FROM categories WHERE id=?", (cid,), one=True):
-        cid = uncategorized_id()
-    pinned = 1 if b.get("pinned") else 0
-    bid = execute("INSERT INTO bookmarks(category_id,name,url,description,pinned,sort) "
-                  "VALUES(?,?,?,?,?,?)",
-                  (cid, name, url, desc, pinned, _next_sort(cid)))
+    with write_tx() as (conn, _):
+        default = _default_id(conn)
+        try:
+            cid = int(b.get("category_id") or default)
+        except (TypeError, ValueError):
+            cid = default
+        if not conn.execute("SELECT 1 FROM categories WHERE id=?", (cid,)).fetchone():
+            cid = default
+        pinned = 1 if b.get("pinned") else 0
+        bid = conn.execute(
+            "INSERT INTO bookmarks(category_id,name,url,description,pinned,sort) "
+            "VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(sort),-1)+1 FROM bookmarks WHERE category_id=?))",
+            (cid,name,url,desc,pinned,cid),
+        ).lastrowid
     queue_favicon(url)
     return 200, {"id": bid, "name": name}
 
 
 def api_bookmark_update(raw, bid):
     b = jbody(raw)
-    row = query("SELECT * FROM bookmarks WHERE id=? AND deleted_at IS NULL", (bid,), one=True)
-    if not row:
-        return 404, {"error": "网址不存在"}
-    url, err = normalize_url(b.get("url", row["url"]))
-    if err:
-        return 400, {"error": err}
-    name = (b.get("name", row["name"]) or "").strip()[:200]
-    if not name:
-        name = host_of(url) or url
-    desc = (b.get("description", row["description"]) or "").strip()[:500]
-    cid = b.get("category_id", row["category_id"])
-    try:
-        cid = int(cid)
-    except (TypeError, ValueError):
-        cid = row["category_id"]
-    if not query("SELECT id FROM categories WHERE id=?", (cid,), one=True):
-        cid = row["category_id"]
-    pinned = 1 if b.get("pinned", bool(row["pinned"])) else 0
-    execute("UPDATE bookmarks SET name=?, url=?, description=?, category_id=?, pinned=? WHERE id=?",
-            (name, url, desc, cid, pinned, bid))
+    with write_tx() as (conn, _):
+        row = conn.execute("SELECT * FROM bookmarks WHERE id=? AND deleted_at IS NULL", (bid,)).fetchone()
+        if not row:
+            return 404, {"error": "网址不存在"}
+        url, err = normalize_url(b.get("url", row["url"]))
+        if err:
+            return 400, {"error": err}
+        name = (b.get("name", row["name"]) or "").strip()[:200]
+        if not name:
+            name = host_of(url) or url
+        desc = (b.get("description", row["description"]) or "").strip()[:500]
+        cid = b.get("category_id", row["category_id"])
+        try:
+            cid = int(cid)
+        except (TypeError, ValueError):
+            cid = row["category_id"]
+        if not conn.execute("SELECT id FROM categories WHERE id=?", (cid,)).fetchone():
+            cid = row["category_id"]
+        pinned = 1 if b.get("pinned", bool(row["pinned"])) else 0
+        conn.execute("UPDATE bookmarks SET name=?, url=?, description=?, category_id=?, pinned=? WHERE id=?",
+                (name, url, desc, cid, pinned, bid))
     old_host, new_host = host_of(row["url"]), host_of(url)
     if old_host != new_host:
         drop_favicon_if_unused(old_host)
@@ -652,7 +717,9 @@ def api_categories(raw):
     counts = {r["category_id"]: r["c"] for r in
               query("SELECT category_id, COUNT(*) AS c FROM bookmarks "
                     "WHERE deleted_at IS NULL GROUP BY category_id")}
-    cats = [{"id": r["id"], "name": r["name"], "grp": r["grp"] or "", "count": counts.get(r["id"], 0)}
+    default_id = uncategorized_id()
+    cats = [{"id": r["id"], "name": r["name"], "grp": r["grp"] or "",
+             "count": counts.get(r["id"], 0), "is_default": r["id"] == default_id}
             for r in query("SELECT id, name, grp FROM categories ORDER BY sort, id")]
     return 200, {"categories": cats}
 
@@ -684,83 +751,96 @@ def api_category_create(raw):
 def api_category_update(raw, cid):
     b = jbody(raw)
     name = (b.get("name") or "").strip()[:60]
-    grp = (b.get("grp") or "").strip()[:30] if "grp" in b else None
     if not name:
         return 400, {"error": "分类名称不能为空"}
-    row = query("SELECT id, name, grp FROM categories WHERE id=?", (cid,), one=True)
-    if not row:
-        return 404, {"error": "分类不存在"}
-    new_grp = grp if grp is not None else (row["grp"] or "")
-    dup = query("SELECT id FROM categories WHERE name=? AND COALESCE(grp,'')=? AND id<>?",
-                (name, new_grp, cid), one=True)
-    if dup:
-        return 400, {"error": "同名分类已存在（同组内）"}
-    execute("UPDATE categories SET name=?, grp=? WHERE id=?", (name, new_grp, cid))
+    with write_tx() as (conn, _):
+        row = conn.execute("SELECT id, name, grp FROM categories WHERE id=?", (cid,)).fetchone()
+        if not row:
+            return 404, {"error": "分类不存在"}
+        grp = (b.get("grp") or "").strip()[:30] if "grp" in b else (row["grp"] or "")
+        if row["id"] == _default_id(conn) and (name, grp) != (row["name"], row["grp"] or ""):
+            return 400, {"error": "默认分类不能改名或移入分组"}
+        if conn.execute("SELECT 1 FROM categories WHERE name=? AND COALESCE(grp,'')=? AND id<>?",
+                        (name,grp,cid)).fetchone():
+            return 400, {"error": "同名分类已存在（同组内）"}
+        conn.execute("UPDATE categories SET name=?,grp=? WHERE id=?", (name,grp,cid))
     return 200, {"ok": True}
 
 
 def api_category_delete(raw, cid):
-    row = query("SELECT id, name FROM categories WHERE id=?", (cid,), one=True)
-    if not row:
-        return 404, {"error": "分类不存在"}
-    if row["name"] == UNCATEGORIZED:
-        return 400, {"error": f"「{UNCATEGORIZED}」是默认分类，不能删除"}
-    execute("UPDATE bookmarks SET category_id=? WHERE category_id=?", (uncategorized_id(), cid))
-    execute("DELETE FROM categories WHERE id=?", (cid,))
+    with write_tx() as (conn, _):
+        row = conn.execute("SELECT id FROM categories WHERE id=?", (cid,)).fetchone()
+        if not row:
+            return 404, {"error": "分类不存在"}
+        default = _default_id(conn)
+        if row["id"] == default:
+            return 400, {"error": "默认分类不能删除"}
+        conn.execute("UPDATE bookmarks SET category_id=? WHERE category_id=?", (default,cid))
+        conn.execute("DELETE FROM categories WHERE id=?", (cid,))
     return 200, {"ok": True}
 
 
-def _insert_bookmarks(items):
-    """把 [{path, url, name}] 合并入库：网址归一化、查重跳过、文件夹变分类。"""
-    existing = {dedup_key(r["url"]) for r in query("SELECT url FROM bookmarks")}
+def _insert_bookmarks(conn, items):
+    """Merge the complete HTML import within the caller's transaction."""
+    active, trash = set(), set()
+    for r in conn.execute("SELECT url,deleted_at FROM bookmarks"):
+        (trash if r["deleted_at"] is not None else active).add(dedup_key(r["url"]))
     cat_ids = {(r["grp"] or "", r["name"]): r["id"]
-               for r in query("SELECT id, name, grp FROM categories")}
-    imported = skipped = 0
-    created = []
-    for it in items:
-        url, err = normalize_url(it["url"])
+               for r in conn.execute("SELECT id,name,grp FROM categories")}
+    default = _default_id(conn)
+    counts = {"imported": 0, "skipped": 0, "trashed": 0, "invalid": 0}
+    created, icons = [], []
+    for item in items:
+        url, err = normalize_url(item["url"])
         if err:
+            counts["invalid"] += 1
             continue
         key = dedup_key(url)
-        if key in existing:
-            skipped += 1
+        if key in active:
+            counts["skipped"] += 1
             continue
-        leaf = it["path"][-1] if it["path"] else UNCATEGORIZED
-        cat_name = leaf[:60] or UNCATEGORIZED
-        grp = (it["path"][-2] if len(it["path"]) > 1 else "")[:30]
-        key2 = (grp, cat_name)
-        if key2 not in cat_ids:
-            cid = execute("INSERT INTO categories(name, grp, sort) "
-                          "VALUES(?, ?, (SELECT COALESCE(MAX(sort),0)+1 FROM categories))",
-                          (cat_name, grp))
-            cat_ids[key2] = cid
-            created.append((grp + " / " if grp else "") + cat_name)
-        cid = cat_ids[key2]
-        name = it["name"][:200] or host_of(url) or url
-        execute("INSERT INTO bookmarks(category_id,name,url,description,sort) VALUES(?,?,?,?,?)",
-                (cid, name, url, "", _next_sort(cid)))
-        existing.add(key)
-        imported += 1
-        queue_favicon(url)
-    return imported, skipped, created
+        if key in trash:
+            counts["trashed"] += 1
+            continue
+        path = item["path"]
+        cid = default
+        if path:
+            name = path[-1][:60] or UNCATEGORIZED
+            grp = (path[-2] if len(path) > 1 else "")[:30]
+            if (grp,name) not in cat_ids:
+                cat_ids[grp,name] = conn.execute(
+                    "INSERT INTO categories(name,grp,sort) "
+                    "VALUES(?,?,(SELECT COALESCE(MAX(sort),0)+1 FROM categories))", (name,grp)
+                ).lastrowid
+                created.append((grp + " / " if grp else "") + name)
+            cid = cat_ids[grp,name]
+        title = item["name"][:200] or host_of(url) or url
+        conn.execute("INSERT INTO bookmarks(category_id,name,url,description,sort) "
+                     "VALUES(?,?,?,'',(SELECT COALESCE(MAX(sort),-1)+1 FROM bookmarks WHERE category_id=?))",
+                     (cid,title,url,cid))
+        active.add(key)
+        icons.append(url)
+        counts["imported"] += 1
+    return counts, created, icons
 
 
 def api_import(raw):
     if not raw:
         return 400, {"error": "没有收到文件内容"}
-    text = raw.decode("utf-8-sig", "replace")
     parser = BookmarkHTMLParser()
     try:
-        parser.feed(text)
+        parser.feed(raw.decode("utf-8-sig", "replace"))
         parser.close()
-    except Exception as e:  # noqa: BLE001
-        return 400, {"error": f"文件解析失败：{e}"}
+    except Exception as exc:
+        return 400, {"error": f"文件解析失败：{exc}"}
     if not parser.items:
         return 400, {"error": "没解析到任何书签：请上传浏览器导出的书签 HTML 文件"}
-    backup_name = backup_db("before-import")
-    imported, skipped, created = _insert_bookmarks(parser.items)
-    return 200, {"imported": imported, "skipped": skipped, "categories_created": created,
-                 "backup": backup_name}
+    with write_tx("before-import") as (conn, backup):
+        counts, created, icons = _insert_bookmarks(conn, parser.items)
+    prune_backups("before-import")
+    for url in icons:
+        queue_favicon(url)
+    return 200, {**counts, "categories_created": created, "backup": backup}
 
 
 def api_export(raw):

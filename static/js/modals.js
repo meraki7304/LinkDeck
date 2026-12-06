@@ -100,7 +100,7 @@ export function promptDlg(title, fields) {
 
 export function bookmarkModal(bm, { onSaved, onDelete } = {}) {
   const isEdit = !!bm;
-  const defaultCid = bm?.category_id || sortableCat() || state.data.categories[0]?.id || 1;
+  const defaultCid = bm?.category_id || sortableCat() || state.data.categories.find(c => c.is_default)?.id || state.data.categories[0]?.id || 1;
   const ov = openModal(`
     <h3>${isEdit ? "编辑网址" : "添加网址"}</h3>
     <div class="form-row">
@@ -233,7 +233,7 @@ export function importModal({ onImported } = {}) {
         headers: { "Content-Type": "text/html" },
       });
       $$(".modal-overlay").forEach(o => o.remove());
-      toast(`导入 ${r.imported} 个网址，跳过 ${r.skipped} 个重复，新建 ${r.categories_created.length} 个分类（已备份：${r.backup}）`);
+      toast(`导入 ${r.imported} 个网址，重复 ${r.skipped} 个，回收站中 ${r.trashed || 0} 个，无效或不支持 ${r.invalid || 0} 个，新建 ${r.categories_created.length} 个分类（已备份：${r.backup}）`);
       onImported && onImported();
     } catch (err) {
       toast("导入失败：" + err.message, "err");
@@ -280,11 +280,11 @@ export function catsModal({ onChanged } = {}) {
           <button class="cat-mv up" title="上移"${idx === 0 ? " disabled" : ""}>▲</button>
           <button class="cat-mv dn" title="下移"${idx === cats.length - 1 ? " disabled" : ""}>▼</button>
         </div>
-        <input class="grp-in" list="grpSuggestions" value="${esc(c.grp || "")}" placeholder="分组">
-        <input class="name-in" value="${esc(c.name)}">
+        <input class="grp-in" list="grpSuggestions" value="${esc(c.grp || "")}" placeholder="分组"${c.is_default ? " disabled" : ""}>
+        <input class="name-in" value="${esc(c.name)}"${c.is_default ? " disabled" : ""}>
         <span class="cnt">${c.count} 个</span>
-        <button class="btn sm ren">保存</button>
-        <button class="btn sm danger del-cat"${c.name === "未分类" ? ' disabled title="默认分类不能删除"' : ""}>删除</button>
+        <button class="btn sm ren"${c.is_default ? ' disabled title="默认分类不能改名或移入分组"' : ""}>保存</button>
+        <button class="btn sm danger del-cat"${c.is_default ? ' disabled title="默认分类不能删除"' : ""}>删除</button>
       </div>`).join("");
 
     $$(".cat-row", ov).forEach((row, idx) => {
